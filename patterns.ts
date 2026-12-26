@@ -7,20 +7,21 @@
 /** Discord code and names this plugin matches. */
 export const PATTERNS = {
     patches: {
-        channelFind: "UNREAD_IMPORTANT:",
-        channelMatch: /\.Children\.count.{0,200}?:null(?<=,channel:(\i).{0,500}?)/,
-        threadFind: "18V16H9v2H6Zm3",
-        threadMatch: /\(0,\i\.jsx\)\(\i,\{thread:(\i),countInVoice:.{0,100}?\}\)/
+        channelFind: ".CHANNEL(void 0===",
+        channelMatch: /\.Children\.count.{0,200}?:null(?<=,channel:(\i).{0,250}?)/,
+        threadFind: "collapsedMax:6,voiceStates:",
+        threadMatch: /\(\i,\{thread:(\i),countInVoice:.{0,200}?\]\}\)(?=\])/
     },
 
     /** The HoneypotSafety plugin and where it keeps its channel list. */
     honeypotPlugin: "HoneypotSafety",
     honeypotSetting: "plugins.HoneypotSafety.honeypotChannels",
 
-    /** RTCConnectionStore states. */
+    /** RTCConnectionStore states, and how its quality maps to a badge status. */
     rtc: {
         connected: "RTC_CONNECTED",
-        bad: ["NO_ROUTE", "RTC_DISCONNECTED"]
+        bad: ["NO_ROUTE", "RTC_DISCONNECTED"],
+        quality: { fine: "good", average: "average", bad: "bad", unknown: "good" }
     },
 
     /** Voice server hostnames look like "c-fra12-..." or "rotterdam1234...". */

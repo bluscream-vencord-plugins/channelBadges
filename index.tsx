@@ -9,7 +9,7 @@ import "./style.css";
 import { isPluginEnabled } from "@api/PluginManager";
 import { Settings, useSettings } from "@api/Settings";
 import ErrorBoundary from "@components/ErrorBoundary";
-import { Devs, EquicordDevs } from "@utils/constants";
+import { Devs } from "@utils/constants";
 import { classNameFactory } from "@utils/css";
 import definePlugin from "@utils/types";
 import type { Channel } from "@vencord/discord-types";
@@ -34,9 +34,20 @@ interface BadgeEntry {
 
 function getConnectionStatus(): Status {
     const state = RTCConnectionStore.getState();
-    if (state === PATTERNS.rtc.connected)
-        return ({ fine: "good", average: "average", bad: "bad", unknown: "good" } as const)[RTCConnectionStore.getQuality()];
+    if (state === PATTERNS.rtc.connected) return PATTERNS.rtc.quality[RTCConnectionStore.getQuality()];
     return (PATTERNS.rtc.bad as readonly string[]).includes(state) ? "bad" : "average";
+}
+
+let honeypotList = "";
+let honeypotIds = new Set<string>();
+
+function isHoneypot(channelId: string) {
+    const list = String(Settings.plugins[PATTERNS.honeypotPlugin].honeypotChannels ?? "");
+    if (list !== honeypotList) {
+        honeypotList = list;
+        honeypotIds = new Set(list.split(",").map(id => id.trim()));
+    }
+    return honeypotIds.has(channelId);
 }
 
 function Badge({ entry: { id, title, label, status }, s }: { entry: BadgeEntry; s: Store; }) {
@@ -62,31 +73,32 @@ const ChannelBadges = ErrorBoundary.wrap(({ channel }: { channel: Channel; }) =>
     useSettings([PATTERNS.honeypotSetting]);
 
     const isVoice = isVoiceChannel(channel);
-    const isFull = useStateFromStores([VoiceStateStore], () =>
-        isVoice && channel.userLimit > 0 && Object.keys(VoiceStateStore.getVoiceStatesForChannel(channel.id)).length >= channel.userLimit, [channel, isVoice]);
-    const isLockedVoice = useStateFromStores([PermissionStore], () => isVoice && !PermissionStore.can(PermissionsBits.CONNECT, channel), [channel, isVoice]);
-    const connectedHere = useStateFromStores([RTCConnectionStore], () => RTCConnectionStore.getChannelId() === channel.id, [channel.id]);
-    const hostname = useStateFromStores([RTCConnectionStore], () => connectedHere ? RTCConnectionStore.getHostname() : "", [connectedHere]);
-    const quality = useStateFromStores([RTCConnectionStore], () => connectedHere ? getConnectionStatus() : undefined, [connectedHere]);
-    const rulesChannelId = useStateFromStores([GuildStore], () => GuildStore.getGuild(channel.guild_id)?.rulesChannelId, [channel.guild_id]);
+    const wantsFull = isVoice && s.showFullBadge && channel.userLimit > 0;
+    const wantsLockedVoice = isVoice && s.showLockedVoiceBadge;
+    const wantsRegion = isVoice && s.showRegionBadge;
 
-    const honeypots = isPluginEnabled(PATTERNS.honeypotPlugin)
-        ? new Set(String(Settings.plugins[PATTERNS.honeypotPlugin].honeypotChannels ?? "").split(",").map(id => id.trim()))
-        : null;
+    const isFull = useStateFromStores([VoiceStateStore], () =>
+        wantsFull && Object.keys(VoiceStateStore.getVoiceStatesForChannel(channel.id)).length >= channel.userLimit, [channel, wantsFull]);
+    const isLockedVoice = useStateFromStores([PermissionStore], () => wantsLockedVoice && !PermissionStore.can(PermissionsBits.CONNECT, channel), [channel, wantsLockedVoice]);
+    const hostname = useStateFromStores([RTCConnectionStore], () =>
+        wantsRegion && RTCConnectionStore.getChannelId() === channel.id ? RTCConnectionStore.getHostname() : null, [channel.id, wantsRegion]);
+    const quality = useStateFromStores([RTCConnectionStore], () =>
+        wantsRegion && RTCConnectionStore.getChannelId() === channel.id ? getConnectionStatus() : undefined, [channel.id, wantsRegion]);
+    const isRules = useStateFromStores([GuildStore], () => GuildStore.getGuild(channel.guild_id)?.rulesChannelId === channel.id, [channel.guild_id, channel.id]);
 
     const entries: BadgeEntry[] = [];
     const add = (condition: boolean, entry: BadgeEntry) => {
         if (condition && s[badgeDef(entry.id).show]) entries.push(entry);
     };
 
-    add(!!honeypots?.has(channel.id), { id: badgeIds.honeypot });
+    add(s.showHoneypotBadge && isPluginEnabled(PATTERNS.honeypotPlugin) && isHoneypot(channel.id), { id: badgeIds.honeypot });
     add(isFull, { id: badgeIds.full });
     add(isLockedVoice, { id: badgeIds.lockedVoice });
     add(channel.isLockedThread() || channel.isArchivedThread(), { id: badgeIds.locked });
     add(channel.isNSFW(), { id: badgeIds.nsfw });
-    add(rulesChannelId === channel.id, { id: badgeIds.rules });
+    add(isRules, { id: badgeIds.rules });
 
-    if (isVoice) {
+    if (wantsRegion) {
         const region = channel.rtcRegion;
         const server = s.showUsedServer && hostname ? getVoiceServerCode(hostname) : null;
         const status = s.colorRegionByQuality ? quality : undefined;
@@ -108,7 +120,7 @@ export default definePlugin({
     description: "Adds customizable badges to channels in the channel list.",
     tags: ["Appearance", "Customisation", "Servers"],
     authors: [
-        EquicordDevs.creations,
+        Devs.creations,
         Devs.thororen,
         { name: "Antigravity.AI", id: 0n }
     ],
@@ -130,7 +142,7 @@ export default definePlugin({
         }
     ],
 
-    renderChannelBadges(channel: Channel | undefined) {
-        return channel ? <ChannelBadges channel={channel} /> : null;
+    renderChannelBadges(channel: Channel) {
+        return <ChannelBadges channel={channel} />;
     }
 });
